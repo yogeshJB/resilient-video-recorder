@@ -1,0 +1,44 @@
+{
+  "name": "resilient-video-recorder-frontend",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Frontend for Resilient Video Recorder using React and Vite",
+  "author": "Yogesh Rajput <yogeshr073@gmail.com>",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yogeshrajput/resilient-video-recorder"
+  },
+  "keywords": [
+    "react",
+    "vite",
+    "camera",
+    "recorder",
+    "resilient",
+    "upload"
+  ],
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "tsc && vite build",
+    "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0",
+    "react-hot-toast": "^2.6.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.2.15",
+    "@types/react-dom": "^18.2.7",
+    "@typescript-eslint/eslint-plugin": "^6.0.0",
+    "@typescript-eslint/parser": "^6.0.0",
+    "@vitejs/plugin-basic-ssl": "^1.0.1",
+    "@vitejs/plugin-react": "^4.0.3",
+    "eslint": "^8.45.0",
+    "eslint-plugin-react-hooks": "^4.6.0",
+    "eslint-plugin-react-refresh": "^0.4.3",
+    "typescript": "^5.0.2",
+    "vite": "^4.4.5"
+  }
+}

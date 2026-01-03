@@ -15,6 +15,7 @@ export const useCameraRecorder = () => {
     // Timer
     const [duration, setDuration] = useState(0);
     const [uploadWarning, setUploadWarning] = useState<string | null>(null);
+    const [uploadedVideoUrl, setUploadedVideoUrl] = useState<string | null>(null);
 
     const mediaRecorderRef = useRef<MediaRecorder | null>(null);
     const uploaderRef = useRef<ChunkUploader | null>(null);
@@ -118,8 +119,16 @@ export const useCameraRecorder = () => {
                 setUploadWarning("⚠️ Network unstable. Retrying uploads in background...");
             };
 
-            uploader.onChunkUploaded = () => {
-                setUploadWarning(null); // Clear warning when we are back on track
+            uploader.onChunkUploaded = (pending) => {
+                if (pending === 0) {
+                    setUploadWarning(null);
+                } else {
+                    setUploadWarning(`⚠️ Network glitch detected. ${pending} chunks pending... Resuming now.`);
+                }
+            };
+
+            uploader.onComplete = (fileUrl) => {
+                setUploadedVideoUrl(fileUrl);
             };
 
             await uploader.start(recorder.mimeType);
@@ -169,6 +178,7 @@ export const useCameraRecorder = () => {
         hasVideo,
         hasAudio,
         duration,
-        uploadWarning
+        uploadWarning,
+        uploadedVideoUrl
     };
 };

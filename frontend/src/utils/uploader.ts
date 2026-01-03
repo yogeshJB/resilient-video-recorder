@@ -3,26 +3,39 @@ export class ChunkUploader {
     private fileId: string;
     private queue: Blob[] = [];
     private isUploading = false;
-    // Use relative path so it goes through Vite Proxy (HTTPS -> HTTP)
     private uploadUrl = '/api/upload';
+    private isOnline = navigator.onLine;
+
     public onProgress: ((uploaded: number) => void) | null = null;
     public onError: ((err: Error) => void) | null = null;
-    public onComplete: (() => void) | null = null;
-    public onChunkUploaded: (() => void) | null = null;
+    public onComplete: ((fileUrl: string) => void) | null = null;
+    public onChunkUploaded: ((pending: number) => void) | null = null;
 
     constructor(fileId: string) {
         this.fileId = fileId;
+        this.initNetworkListeners();
+    }
+
+    private initNetworkListeners() {
+        window.addEventListener('online', () => {
+            console.log('Uploader: Network restored, resuming queue...');
+            this.isOnline = true;
+            this.processQueue();
+        });
+        window.addEventListener('offline', () => {
+            console.warn('Uploader: Network lost, pausing queue...');
+            this.isOnline = false;
+        });
     }
 
     async start(mimeType: string) {
         try {
-            console.log(`URL is: ${this.uploadUrl}/start`)
             const response = await fetch(`${this.uploadUrl}/start`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ fileName: this.fileId, mimeType }),
             });
-            if (!response.ok) throw new Error(`Failed to start upload: ${response.status} ${response.statusText}`);
+            if (!response.ok) throw new Error(`Failed to start upload: ${response.status}`);
         } catch (err) {
             if (this.onError) this.onError(err as Error);
             throw err;
@@ -35,34 +48,31 @@ export class ChunkUploader {
     }
 
     private async processQueue() {
-        if (this.isUploading) return;
+        if (this.isUploading || !this.isOnline) return;
 
         this.isUploading = true;
 
-        while (this.queue.length > 0) {
-            const chunk = this.queue[0]; // Peek
+        while (this.queue.length > 0 && this.isOnline) {
+            const chunk = this.queue[0];
             try {
                 await this.uploadChunkWithRetry(chunk);
-                this.queue.shift(); // Remove only after success
-                if (this.onChunkUploaded) this.onChunkUploaded();
-            } catch (err: any) {
-                console.error('Upload failed after retries', err);
+                this.queue.shift();
+                if (this.onChunkUploaded) this.onChunkUploaded(this.queue.length);
+            } catch (err: unknown) {
+                const error = err as Error;
+                if (!this.isOnline) {
+                    console.log('Upload paused due to offline status');
+                    break;
+                }
 
-                // If permanent error, we must give up on this chunk to avoid infinite loop
-                if (err.message.includes('Permanent')) {
-                    if (this.onError) this.onError(err);
-                    this.queue.shift(); // Drop the bad chunk
-                    // We continue to next chunk? Or stop everything? 
-                    // For now, drop and try next to allow "partial" recovery if possible, 
-                    // or the user will see error and stop.
+                console.error('Upload failed', error);
+                if (error.message.includes('Permanent')) {
+                    if (this.onError) this.onError(error);
+                    this.queue.shift();
                     continue;
                 }
 
-                // If network fails, we wait and try again (Infinite retry as per requirement)
-                // We do NOT remove from queue.
-                if (this.onError) this.onError(err as Error);
-
-                // Wait 5 seconds before retrying the SAME chunk
+                if (this.onError) this.onError(error);
                 await new Promise(r => setTimeout(r, 5000));
             }
         }
@@ -72,9 +82,11 @@ export class ChunkUploader {
 
     private async uploadChunkWithRetry(chunk: Blob, retries = 3): Promise<void> {
         for (let i = 0; i < retries; i++) {
+            if (!this.isOnline) throw new Error('Network offline during retry');
+
             try {
                 const controller = new AbortController();
-                const timeoutId = setTimeout(() => controller.abort(), 10000); // 10s timeout
+                const timeoutId = setTimeout(() => controller.abort(), 15000);
 
                 const response = await fetch(`${this.uploadUrl}/chunk/${this.fileId}`, {
                     method: 'POST',
@@ -86,28 +98,29 @@ export class ChunkUploader {
 
                 if (!response.ok) {
                     if (response.status >= 400 && response.status < 500) {
-                        // Client error (e.g. 400 Bad Request). Do NOT retry.
                         throw new Error(`Permanent upload failure: ${response.status}`);
                     }
                     throw new Error(`Chunk upload failed: ${response.status}`);
                 }
                 return;
             } catch (err: any) {
-                const isPermanent = err.message.includes('Permanent');
-                if (isPermanent) throw err; // Re-throw immediately
+                if (!this.isOnline || (err instanceof Error && err.name === 'AbortError')) {
+                    throw new Error('Network interruption');
+                }
 
-                console.warn(`Retry ${i + 1}/${retries} failed`, err);
-                if (i === retries - 1) throw err; // Throw on last retry
+                const error = err as Error;
+                const isPermanent = error.message.includes('Permanent');
+                if (isPermanent) throw error;
 
-                await new Promise(r => setTimeout(r, 1000 * (i + 1)));
+                if (i === retries - 1) throw error;
+                await new Promise(r => setTimeout(r, 2000 * (i + 1)));
             }
         }
     }
 
     async finish() {
-        // Wait for queue to empty
         while (this.queue.length > 0 || this.isUploading) {
-            await new Promise(r => setTimeout(r, 500));
+            await new Promise(r => setTimeout(r, 1000));
         }
 
         try {
@@ -117,9 +130,13 @@ export class ChunkUploader {
                 body: JSON.stringify({ fileName: this.fileId }),
             });
             if (!response.ok) throw new Error('Finish failed');
-            if (this.onComplete) this.onComplete();
-        } catch (err) {
-            if (this.onError) this.onError(err as Error);
+            if (this.onComplete) {
+                const fileUrl = `/uploads/${this.fileId}`;
+                this.onComplete(fileUrl);
+            }
+        } catch (err: unknown) {
+            const error = err as Error;
+            if (this.onError) this.onError(error);
         }
     }
 }

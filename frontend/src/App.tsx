@@ -1,4 +1,4 @@
-import { useRef, useEffect, useState } from 'react';
+import { useRef, useEffect } from 'react';
 import { useCameraRecorder } from './hooks/useCameraRecorder';
 import toast, { Toaster } from 'react-hot-toast';
 import './App.css';
@@ -6,18 +6,14 @@ import './App.css';
 function App() {
   const {
     status, error, startRecording, stopRecording, mediaStream,
-    permissionGranted, getPermission, hasVideo, hasAudio, duration, uploadWarning
+    permissionGranted, getPermission, hasVideo, hasAudio, duration, uploadWarning, uploadedVideoUrl
   } = useCameraRecorder();
-
-  const [isOnline, setIsOnline] = useState(navigator.onLine);
 
   useEffect(() => {
     const handleOnline = () => {
-      setIsOnline(true);
       toast.success('Back Online!', { id: 'network-status' });
     };
     const handleOffline = () => {
-      setIsOnline(false);
       toast.error('You are Offline. Check connection.', { id: 'network-status', duration: 4000 });
     };
 
@@ -77,6 +73,12 @@ function App() {
         {status === 'completed' && (
           <div className="success-message">
             ✅ Video Submitted Successfully!
+            {uploadedVideoUrl && (
+              <div className="final-preview">
+                <h3>Your Recording:</h3>
+                <video src={uploadedVideoUrl} controls className="preview-video" />
+              </div>
+            )}
             <button className="btn" onClick={() => window.location.reload()}>Record Another</button>
           </div>
         )}

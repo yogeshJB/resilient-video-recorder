@@ -1,4 +1,11 @@
 
+interface NetworkInformation extends EventTarget {
+    readonly effectiveType?: 'slow-2g' | '2g' | '3g' | '4g';
+    readonly rtt?: number;
+    readonly downlink?: number;
+    onchange?: (this: NetworkInformation, ev: Event) => void;
+}
+
 export class ChunkUploader {
     private fileId: string;
     private queue: Blob[] = [];
@@ -26,6 +33,31 @@ export class ChunkUploader {
             console.warn('Uploader: Network lost, pausing queue...');
             this.isOnline = false;
         });
+
+
+        const nav = navigator as unknown as { connection?: NetworkInformation };
+        const connection = nav.connection;
+        if (connection && connection.addEventListener) {
+            connection.addEventListener('change', () => {
+                console.log(`Uploader: Network quality changed to ${connection.effectiveType}`);
+            });
+        }
+    }
+
+    private getNetworkSettings() {
+        const nav = navigator as unknown as { connection?: NetworkInformation };
+        const connection = nav.connection;
+        const type = connection?.effectiveType || '4g';
+
+        switch (type) {
+            case 'slow-2g':
+            case '2g':
+                return { timeout: 45000, retryDelay: 10000 };
+            case '3g':
+                return { timeout: 25000, retryDelay: 5000 };
+            default:
+                return { timeout: 15000, retryDelay: 2000 };
+        }
     }
 
     async start(mimeType: string) {
@@ -73,7 +105,9 @@ export class ChunkUploader {
                 }
 
                 if (this.onError) this.onError(error);
-                await new Promise(r => setTimeout(r, 5000));
+
+                const { retryDelay } = this.getNetworkSettings();
+                await new Promise(r => setTimeout(r, retryDelay));
             }
         }
 
@@ -84,9 +118,11 @@ export class ChunkUploader {
         for (let i = 0; i < retries; i++) {
             if (!this.isOnline) throw new Error('Network offline during retry');
 
+            const { timeout, retryDelay } = this.getNetworkSettings();
+
             try {
                 const controller = new AbortController();
-                const timeoutId = setTimeout(() => controller.abort(), 15000);
+                const timeoutId = setTimeout(() => controller.abort(), timeout);
 
                 const response = await fetch(`${this.uploadUrl}/chunk/${this.fileId}`, {
                     method: 'POST',
@@ -105,7 +141,7 @@ export class ChunkUploader {
                 return;
             } catch (err: any) {
                 if (!this.isOnline || (err instanceof Error && err.name === 'AbortError')) {
-                    throw new Error('Network interruption');
+                    throw new Error('Network interruption or timeout');
                 }
 
                 const error = err as Error;
@@ -113,7 +149,9 @@ export class ChunkUploader {
                 if (isPermanent) throw error;
 
                 if (i === retries - 1) throw error;
-                await new Promise(r => setTimeout(r, 2000 * (i + 1)));
+
+                // Adaptive delay: base delay * (i + 1)
+                await new Promise(r => setTimeout(r, retryDelay * (i + 1)));
             }
         }
     }
